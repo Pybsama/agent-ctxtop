@@ -1,4 +1,20 @@
+<div align="center">
+
 # agent-ctxtop
+
+**A local-first, htop-style live terminal dashboard for AI coding agent context windows, token burn, MCP schema bloat and cost.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/joe-shenouda/agent-ctxtop/actions/workflows/ci.yml/badge.svg)](https://github.com/joe-shenouda/agent-ctxtop/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/joe-shenouda/agent-ctxtop/badge)](https://securityscorecards.dev/viewer/?uri=github.com/joe-shenouda/agent-ctxtop)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Zero dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen.svg)](#requirements)
+
+![agent-ctxtop live dashboard, MCP bloat audit, handoff brief, pricing catalog and doctor diagnostics](docs/assets/demo.gif)
+
+</div>
+
+---
 
 `ctxtop` (package **agent-ctxtop**) is a local-first, htop-style live terminal dashboard for AI coding agents. It shows every local Claude Code, OpenAI Codex CLI, and Gemini CLI session on your machine: how full each context window is, how many tokens per minute and dollars per hour each session is burning, how much startup overhead your local MCP servers inject into every turn, and a one-key Markdown handoff brief to reset a bloated session.
 
@@ -280,7 +296,7 @@ Transcripts are opened read-only. The JSONL parsers keep a per-file byte offset 
 python -m unittest discover -s tests -v
 ```
 
-The suite covers pricing, burn, and context-fill math; `.ctxtop.toml` loading; incremental Claude, Codex, and Gemini parsing across appended writes; JSON and TOML MCP config scanning; a live stdio `tools/list` JSON-RPC probe; end-to-end collection with the plain-text dashboard; Markdown handoff export; and CLI JSON output. CI runs it on Ubuntu, macOS, and Windows across Python 3.10, 3.12, and 3.13, plus a zero-network import gate over `src/ctxtop/`.
+The suite covers pricing, burn, and context-fill math; `.ctxtop.toml` loading; incremental Claude, Codex, and Gemini parsing across appended writes; JSON and TOML MCP config scanning; a live stdio `tools/list` JSON-RPC probe; end-to-end collection with the plain-text dashboard; Markdown handoff export; and CLI JSON output. CI runs it on Ubuntu and Windows across Python 3.10, 3.12, and 3.13, plus a zero-network import gate over `src/ctxtop/`.
 
 ## Security boundaries
 
@@ -308,8 +324,19 @@ agent-ctxtop/
 |-- SECURITY.md
 |-- LICENSE
 |-- README.md
+|-- CONTRIBUTING.md
+|-- CHANGELOG.md
 |-- .gitignore
-|-- .github/workflows/ci.yml
+|-- docs/assets/demo.gif
+|-- .github/
+|   |-- workflows/
+|   |   |-- ci.yml
+|   |   |-- dependabot-auto-merge.yml
+|   |   `-- scorecard.yml
+|   |-- dependabot.yml
+|   |-- CODEOWNERS
+|   |-- PULL_REQUEST_TEMPLATE.md
+|   `-- ISSUE_TEMPLATE/
 |-- src/ctxtop/
 |   |-- __init__.py
 |   |-- __main__.py
@@ -326,6 +353,10 @@ agent-ctxtop/
 `-- tests/
     `-- test_ctxtop.py
 ```
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, local-first ground rules and pull-request checklist. Release history lives in [CHANGELOG.md](CHANGELOG.md), and questions or ideas are welcome in [Discussions](https://github.com/joe-shenouda/agent-ctxtop/discussions).
 
 ## License
 

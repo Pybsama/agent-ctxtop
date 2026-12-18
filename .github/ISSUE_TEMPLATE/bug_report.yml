@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a crash, bad parse, wrong token estimate or unexpected dashboard behaviour.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the command, agent surface (Claude Code, Codex CLI or Gemini CLI) and expected vs actual behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python version, terminal, agent CLI version and agent-ctxtop version.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Command output or error
+      description: Redact any sensitive prompt text or file paths before pasting.
+      render: shell
+    validations:
+      required: false
