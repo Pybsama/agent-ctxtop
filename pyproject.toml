@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-ctxtop"
+version = "0.1.0"
+description = "Local htop-style live token, context window, MCP bloat and cost X-Ray dashboard for AI coding agents."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Joe Shenouda"}]
+keywords = ["ai-agents", "tui", "htop", "tokens", "context-window", "mcp", "claude-code", "codex", "gemini-cli"]
+dependencies = []
+
+[project.scripts]
+ctxtop = "ctxtop.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

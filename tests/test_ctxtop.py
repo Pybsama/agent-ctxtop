@@ -1,0 +1,88 @@
+"""Complete unit and integration test suite for agent-ctxtop."""
+import io, json, sys, tempfile, unittest
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+from ctxtop.cli import main
+from ctxtop.collector import SnapshotCollector
+from ctxtop.config import CtxtopConfig, PathsConfig, load_config
+from ctxtop.handoff import export_handoff_brief
+from ctxtop.mcp_audit import audit_mcp_configs, probe_mcp_tools_list
+from ctxtop.models import TokenUsage
+from ctxtop.parsers import SessionParserCache
+from ctxtop.pricing import compute_burn_rates, compute_context_fill_pct, estimate_cost_usd
+from ctxtop.tui import render_plain_dashboard
+
+MOCK_MCP = (
+    'import json,sys\nfor l in sys.stdin:\n'
+    ' if not l.strip(): continue\n r=json.loads(l)\n'
+    ' if r.get("method")=="initialize": print(json.dumps({"jsonrpc":"2.0","id":r["id"],"result":{"protocolVersion":"2024-11-05"}}),flush=True)\n'
+    ' elif r.get("method")=="tools/list": print(json.dumps({"jsonrpc":"2.0","id":r["id"],"result":{"tools":[{"name":"search","inputSchema":{}},{"name":"sql","inputSchema":{}}]}}),flush=True)\n'
+)
+
+class TestCtxtop(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+        self.now = datetime(2026, 12, 18, 10, 0, 0, tzinfo=timezone.utc)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_pricing_burn_and_config(self) -> None:
+        u = TokenUsage(100_000, 10_000, 500_000, 50_000)
+        cost = estimate_cost_usd(u, "claude-sonnet-4-6")
+        self.assertAlmostEqual(cost, 0.7875, places=4)
+        win, pct = compute_context_fill_pct(170_000, "claude-sonnet-4-6")
+        self.assertEqual(win, 200_000); self.assertAlmostEqual(pct, 85.0, places=1)
+        tok_m, usd_h = compute_burn_rates(u, cost, 600.0)
+        self.assertAlmostEqual(tok_m, 66_000.0, places=1); self.assertAlmostEqual(usd_h, 4.725, places=3)
+        (self.root / ".ctxtop.toml").write_text('[ui]\ndefault_sort = "cost"\n[alerts]\ncontext_critical_pct = 90.0\n', encoding="utf-8")
+        cfg = load_config(self.root)
+        self.assertEqual(cfg.ui.default_sort, "cost"); self.assertAlmostEqual(cfg.alerts.context_critical_pct, 90.0)
+
+    def test_incremental_parsers_all_three_agents(self) -> None:
+        cfg = CtxtopConfig(workspace_root=self.root)
+        cache = SessionParserCache()
+        # Claude incremental tailing
+        cl = self.root / "s1.jsonl"
+        cl.write_text(json.dumps({"timestamp":"2026-12-18T09:50:00Z","cwd":"/repo","message":{"role":"user","content":"Fix auth"}}) + "\n" +
+                      json.dumps({"timestamp":"2026-12-18T09:52:00Z","message":{"role":"assistant","model":"claude-sonnet-4-6","usage":{"input_tokens":40000,"output_tokens":2000,"cache_read_input_tokens":135000,"cache_creation_input_tokens":5000},"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"src/auth.py"}}]}})+"\n", encoding="utf-8")
+        r1 = cache.parse_claude_jsonl(cl, cfg, mcp_schema_tokens=14000, now=self.now)
+        self.assertEqual(r1.latest_turn_context, 180_000); self.assertTrue(any("CTX_CRITICAL" in a for a in r1.alerts))
+        with cl.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"timestamp":"2026-12-18T09:55:00Z","message":{"role":"assistant","model":"claude-sonnet-4-6","usage":{"input_tokens":5000,"output_tokens":1000,"cache_read_input_tokens":180000}}})+"\n")
+        r2 = cache.parse_claude_jsonl(cl, cfg, mcp_schema_tokens=14000, now=self.now)
+        self.assertEqual(r2.turn_count, 2); self.assertEqual(r2.usage.output_tokens, 3000)
+        # Codex & Gemini
+        cx = self.root / "rollout-01.jsonl"
+        cx.write_text(json.dumps({"timestamp":"2026-12-18T09:56:00Z","type":"session_meta","payload":{"model":"gpt-5.3-codex","cwd":"/api"}})+"\n"+
+                      json.dumps({"timestamp":"2026-12-18T09:58:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":60000,"output_tokens":4000,"cached_input_tokens":90000},"last_token_usage":{"input_tokens":20000,"cached_input_tokens":90000}}}})+"\n", encoding="utf-8")
+        self.assertEqual(cache.parse_codex_jsonl(cx, cfg, now=self.now).latest_turn_context, 110_000)
+        gm = self.root / "session-g1.json"
+        gm.write_text(json.dumps({"model":"gemini-2.5-pro","lastUpdated":"2026-12-18T09:58:00Z","messages":[{"role":"model","tokens":{"input":50000,"output":3000,"cached":100000}}]}), encoding="utf-8")
+        self.assertEqual(cache.parse_gemini_json(gm, cfg, now=self.now).context_window, 1_000_000)
+
+    def test_mcp_audit_and_live_probe(self) -> None:
+        (self.root / ".mcp.json").write_text(json.dumps({"mcpServers":{"playwright":{"command":"npx","args":["-y","@playwright/mcp"]}}}), encoding="utf-8")
+        codex_d = self.root / "cx"; codex_d.mkdir()
+        (codex_d / "config.toml").write_text('[mcp_servers.github]\ncommand = "npx"\nargs = ["-y", "@modelcontextprotocol/server-github"]\n', encoding="utf-8")
+        cfg = CtxtopConfig(self.root, paths=PathsConfig(self.root/"nc", codex_d, self.root/"ng", self.root/"nu"))
+        names = [m.name for m in audit_mcp_configs(cfg)]
+        self.assertIn("playwright", names); self.assertIn("github", names)
+        probed = probe_mcp_tools_list([sys.executable, "-c", MOCK_MCP])
+        self.assertIsNotNone(probed); self.assertEqual(probed[0], 2)
+
+    def test_collector_handoff_and_cli(self) -> None:
+        cp = self.root / "fc" / "projects" / "demo"; cp.mkdir(parents=True)
+        (cp / "sess99.jsonl").write_text(json.dumps({"timestamp":"2026-12-18T09:58:00Z","cwd":str(self.root),"message":{"role":"user","content":"Migrate checkout"}})+"\n"+
+                                         json.dumps({"timestamp":"2026-12-18T09:59:00Z","message":{"role":"assistant","model":"claude-opus-4-6","usage":{"input_tokens":50000,"output_tokens":4000,"cache_read_input_tokens":125000},"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"src/checkout.py"}}]}})+"\n", encoding="utf-8")
+        cfg = CtxtopConfig(self.root, paths=PathsConfig(self.root/"fc", self.root/"nx", self.root/"ng", self.root/"nu"))
+        snap = SnapshotCollector(cfg).collect(include_processes=False, now=self.now)
+        self.assertIn("sess99", render_plain_dashboard(snap))
+        out_p, tok = export_handoff_brief(snap.sessions[0], cfg)
+        self.assertTrue(out_p.is_file()); self.assertLess(tok, 500)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(main(["pricing", "--format", "json"]), 0)
+        self.assertGreaterEqual(len(json.loads(buf.getvalue())), 10)

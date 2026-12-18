@@ -1,0 +1,14 @@
+[ui]
+refresh_seconds = 1.5
+max_sessions = 25
+active_window_minutes = 15
+default_sort = "context"
+
+[alerts]
+context_warn_pct = 70.0
+context_critical_pct = 85.0
+mcp_bloat_warn_tokens = 12000
+burn_usd_per_hour_warn = 15.0
+
+[paths]
+handoff_dir = ".ctxtop/handoffs"
