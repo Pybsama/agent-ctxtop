@@ -6,9 +6,9 @@ from pathlib import Path
 from ctxtop.cli import main
 from ctxtop.collector import SnapshotCollector
 from ctxtop.config import CtxtopConfig, PathsConfig, load_config
-from ctxtop.handoff import export_handoff_brief
+from ctxtop.handoff import export_handoff_brief, render_handoff_markdown
 from ctxtop.mcp_audit import audit_mcp_configs, probe_mcp_tools_list
-from ctxtop.models import TokenUsage
+from ctxtop.models import SessionRecord, TokenUsage
 from ctxtop.parsers import SessionParserCache
 from ctxtop.pricing import compute_burn_rates, compute_context_fill_pct, estimate_cost_usd
 from ctxtop.tui import render_plain_dashboard
@@ -86,3 +86,17 @@ class TestCtxtop(unittest.TestCase):
         with redirect_stdout(buf):
             self.assertEqual(main(["pricing", "--format", "json"]), 0)
         self.assertGreaterEqual(len(json.loads(buf.getvalue())), 10)
+
+    def test_handoff_tool_call_pluralization(self) -> None:
+        s = SessionRecord(
+            session_id="s1", agent="claude", model="claude-sonnet-4-6", cwd="/repo",
+            log_path="/tmp/s1.jsonl", started_at="", updated_at="", is_active=True,
+            turn_count=1, usage=TokenUsage(), latest_turn_context=180000, context_window=200000,
+            context_fill_pct=90.0, estimated_cost_usd=0.32, burn_tokens_per_min=0.0,
+            burn_usd_per_hour=0.0, top_tools=(("Read", 1), ("Edit", 2)),
+        )
+        md = render_handoff_markdown(s)
+        self.assertIn("- `Read` (1 call)", md)
+        self.assertIn("- `Edit` (2 calls)", md)
+        self.assertNotIn("(1 calls)", md)
+

@@ -19,7 +19,7 @@ def render_handoff_markdown(s: SessionRecord) -> str:
         "## Files Touched",
         *([f"- `{f}`" for f in s.touched_files] or ["- _None recorded._"]), "",
         "## Most Used Tools",
-        *([f"- `{t}` ({c} calls)" for t, c in s.top_tools] or ["- _None recorded._"]),
+        *([f"- `{t}` ({c} call{'s' if c != 1 else ''})" for t, c in s.top_tools] or ["- _None recorded._"]),
     ]
     if s.recent_errors:
         lines.extend(["", "## Recent Unresolved Errors", *[f"- `{e}`" for e in s.recent_errors]])

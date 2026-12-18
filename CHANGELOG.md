@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Restored the PEP 517 build-system floor to setuptools>=68.0; Dependabot now ignores setuptools and wheel bumps.
+- Dependabot auto-merge now matches the real fetch-metadata update-type values and only auto-merges patch and minor updates (never major).
+- Handoff brief tool counts now singularize correctly (`1 call` instead of `1 calls`) with a unit test.
+- Rewrote README with a pain-vs-payoff table, live output preview, Quick Start fix and collapsed reference sections; added a PyPI OIDC trusted publishing workflow.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

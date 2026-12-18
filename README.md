@@ -1,8 +1,10 @@
 <div align="center">
 
-# agent-ctxtop
+# agent-ctxtop (`ctxtop`)
 
-**A local-first, htop-style live terminal dashboard for AI coding agent context windows, token burn, MCP schema bloat and cost.**
+**`htop` for AI coding agents — see what is eating your context window, burning your tokens, and bloating your MCP startup cost in real time.**
+
+A zero-dependency, 100% local terminal dashboard for **Claude Code**, **OpenAI Codex CLI**, and **Gemini CLI**. No API keys, no proxy latency, no telemetry—and one keypress (`h`) distills a bloated 180,000-token session into a clean ~300-token Markdown handoff brief.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/joe-shenouda/agent-ctxtop/actions/workflows/ci.yml/badge.svg)](https://github.com/joe-shenouda/agent-ctxtop/actions/workflows/ci.yml)
@@ -10,94 +12,29 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Zero dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen.svg)](#requirements)
 
-![agent-ctxtop live dashboard, MCP bloat audit, handoff brief, pricing catalog and doctor diagnostics](docs/assets/demo.gif)
+![ctxtop live terminal dashboard](docs/assets/demo.gif)
 
 </div>
 
 ---
 
-`ctxtop` (package **agent-ctxtop**) is a local-first, htop-style live terminal dashboard for AI coding agents. It shows every local Claude Code, OpenAI Codex CLI, and Gemini CLI session on your machine: how full each context window is, how many tokens per minute and dollars per hour each session is burning, how much startup overhead your local MCP servers inject into every turn, and a one-key Markdown handoff brief to reset a bloated session.
+## Stop Flying Blind Across Coding Agents
 
-Pure Python 3.10+ with **zero third-party runtime dependencies** (stdlib only). No API keys, no proxy, no telemetry, no network calls: it reads local transcript files and MCP config files read-only.
+When you run multiple Claude Code, Codex CLI, and Gemini CLI sessions at once, four expensive failures happen silently:
 
-## Why
+| The Hidden Pain | What `ctxtop` Gives You Instantly |
+| :--- | :--- |
+| **Silent context rot:** Sessions cross 80–90% context fill and start looping or ignoring rules before compaction triggers. | Live color-coded **Context Fill % bar** per session with `CTX_WARN` (70%) and `CTX_CRITICAL` (85%) alerts. |
+| **Invisible MCP tax:** 5 configured MCP servers silently inject **15,000–35,000+ tokens** of unused tool schemas into *every* turn. | Dedicated **MCP Startup Bloat Audit** (`m` key or `ctxtop mcp-audit --probe`) naming the exact servers eating your window. |
+| **Runaway token burn:** One stuck background agent drains your rate limit or API budget while you work in another tab. | Live **tokens/min** and **$/hr burn rate** across all active sessions, sortable with one keypress (`s`). |
+| **Painful manual resets:** Restarting a 180k-token session means manually summarizing files, errors, and next steps. | Press **`h`** (or run `ctxtop handoff`) to export a **~300-token Markdown handoff brief** from disk—zero LLM calls. |
 
-Developers running concurrent agent sessions fly blind against four recurring failure modes:
+---
 
-1. **Silent context degradation.** Sessions drift past 75-85% of the model context window before auto-compaction triggers, causing instruction amnesia and looping edits.
-2. **Hidden MCP startup bloat.** Five or six local MCP servers inject 12,000-35,000+ tokens of unused tool JSON schemas into every turn before you type a word.
-3. **Runaway token burn.** A stuck agent loop or a massive uncached file read can exhaust rate limits or API budgets in a background terminal tab.
-4. **Manual reset friction.** Distilling a bloated 180k-token session into a clean handoff brief for a fresh session is tedious and error-prone by hand.
-
-## Subsystems
-
-| Subsystem | Module | What it does |
-| :--- | :--- | :--- |
-| Incremental log parsers | `parsers.py` | Extracts usage, turns, attribution, tools, touched files, and errors from Claude, Codex, and Gemini logs. Byte-offset tail cache: 1.5s polls only read newly appended bytes. |
-| MCP bloat auditor | `mcp_audit.py` | Scans local JSON and Codex TOML MCP configs and estimates startup tool-schema token cost. Zero-subprocess heuristic by default; opt-in live stdio `tools/list` probe via `--probe`. |
-| Pricing and burn engine | `pricing.py` | Offline deterministic math for input/output/cache USD spend, context fill %, tok/min, and $/hr burn rates. |
-| Process discovery and TUI | `discovery.py`, `collector.py`, `tui.py` | Detects live agent PIDs (`/proc` on Linux, `ps` on macOS/Linux) and renders an interactive curses dashboard with X-Ray details. Automatic plain-text and JSON fallback for non-TTY pipes and Windows. |
-| Handoff exporter | `handoff.py` | Compresses a bloated session into a ~250-token Markdown handoff brief with files, tools, errors, and continuation instructions. 100% local extraction; zero LLM calls. |
-
-## Requirements
-
-- Python 3.10 or newer (3.11+ uses the stdlib `tomllib`; on 3.10 a built-in fallback TOML parser is used).
-- A POSIX terminal for the interactive curses TUI. On Windows, or whenever stdout is not a TTY, `ctxtop` automatically renders the plain-text dashboard instead.
-- At least one local agent surface: Claude Code (`~/.claude/projects`), OpenAI Codex CLI (`~/.codex/sessions`), or Gemini CLI (`~/.gemini/tmp`).
-
-## Install
-
-From a checkout of this repository:
-
-```bash
-python -m pip install --no-deps -e .
-```
-
-Or install without editing:
-
-```bash
-python -m pip install .
-```
-
-Verify the CLI:
-
-```bash
-ctxtop --version
-ctxtop doctor
-```
-
-## Quick start
-
-```bash
-# 1. Launch the live TUI (plain-text snapshot when piped or on Windows)
-ctxtop
-
-# 2. One deterministic plain-text or JSON telemetry snapshot
-ctxtop --once
-ctxtop --json
-
-# 3. Audit MCP startup schema bloat (add --probe for a live tools/list JSON-RPC probe)
-ctxtop mcp-audit
-ctxtop mcp-audit --probe --format json
-
-# 4. Export a compact Markdown handoff brief to .ctxtop/handoffs/
-ctxtop handoff                 # top session in the current sort order
-ctxtop handoff a1b2c3d4        # session id or unique prefix
-
-# 5. Single-session JSON breakdown, pricing table, path diagnostics
-ctxtop inspect a1b2c3d4
-ctxtop pricing
-ctxtop doctor
-```
-
-Most commands accept `--root <dir>` to point at another workspace root (default: the current directory). The root determines where `.ctxtop.toml`, `.mcp.json`, and `.claude/settings.json` are read from, and where `.ctxtop/handoffs/` is written.
-
-## Sample output
-
-`ctxtop --once` with three active sessions (Claude Code, Codex CLI, Gemini CLI) and four MCP servers in `.mcp.json`:
+## Live Output Preview
 
 ```text
-ctxtop v0.1.0 | Active: 3 | Procs: 0 | Burn: 29,471 tok/m ($1.69/hr) | Cost: $0.65 | MCP: 32,840 tok
+ctxtop v0.1.0 | Active: 3 | Procs: 3 | Burn: 29,471 tok/m ($1.69/hr) | Cost: $0.65 | MCP: 32,840 tok
 ------------------------------------------------------------------------------------------------------------
 ST  AGENT   SESSION          MODEL              CONTEXT FILL           BURN/MIN   COST     ALERTS
 ------------------------------------------------------------------------------------------------------------
@@ -110,43 +47,62 @@ Top MCP Startup Schema Overhead:
   - playwright            24 tools  ~13,920 tok  (heuristic) HIGH_BLOAT
   - filesystem            11 tools  ~ 2,640 tok  (heuristic)
   - postgres               6 tools  ~ 1,560 tok  (heuristic)
-
-Sorted by: context | Snapshot at 2026-12-18T09:25:38+00:00
 ```
 
-`ctxtop mcp-audit` lists every configured MCP server with its source file, tool count, estimated startup tokens, and how the estimate was produced (`heuristic` or `live_probe`). Add `--format json` for machine-readable output.
+---
 
-## Live TUI
+## Quick Start (15 Seconds)
 
-`ctxtop` in a POSIX terminal opens a self-refreshing curses dashboard (default every 1.5 seconds) with color-coded context fill, an X-Ray panel for the selected session, and an MCP audit overlay.
+### Install
+Requires **Python 3.10+** (pure stdlib, zero third-party runtime dependencies):
 
-| Key | Action |
-| :--- | :--- |
-| `j` / `k` or arrow keys | Move the session selection up and down |
-| `s` | Cycle sort mode: `context`, `cost`, `burn`, `recent` |
-| `h` | Export a Markdown handoff brief for the selected session to `.ctxtop/handoffs/` |
-| `m` | Toggle the MCP startup schema bloat audit overlay |
-| `r` | Force an immediate refresh |
-| `q` | Quit |
+```bash
+git clone https://github.com/joe-shenouda/agent-ctxtop.git
+cd agent-ctxtop
+python -m pip install --no-deps -e .
+```
 
-The X-Ray panel for the selected session shows the working directory, latest context / window fill, a token attribution split (conversation, tool output, MCP schema), the most-used tools, and the files touched.
+*(Once published to PyPI: `pipx install agent-ctxtop` or `uvx agent-ctxtop`.)*
 
-## Handoff brief
+### Run
 
-`ctxtop handoff` writes a compact Markdown brief such as `.ctxtop/handoffs/handoff-claude-a1b2c3d4-1111-42-20261218T092538Z.md` (about 295 estimated tokens instead of the 180,000-token live context):
+```bash
+# 1. Launch the live htop-style TUI (auto-falls back to plain text on Windows or pipes)
+ctxtop
+
+# 2. Print one deterministic plain-text or JSON telemetry snapshot
+ctxtop --once
+ctxtop --json
+
+# 3. Audit MCP startup schema bloat (add --probe for exact live tools/list measurement)
+ctxtop mcp-audit
+ctxtop mcp-audit --probe --format json
+
+# 4. Distill a bloated 180k-token session into a ~300-token Markdown handoff brief
+ctxtop handoff
+ctxtop handoff a1b2c3d4
+
+# 5. Inspect one session, reference pricing catalog, or local discovery paths
+ctxtop inspect a1b2c3d4
+ctxtop pricing
+ctxtop doctor
+```
+
+---
+
+## One-Key Session Handoff (180,000 Tokens → ~295 Tokens)
+
+When a session flashes `CTX_CRITICAL(90%)`, press **`h`** in the TUI (or run `ctxtop handoff`). `ctxtop` extracts the original objective, touched files, tool counts, and recent error tracebacks directly from the local transcript—**no LLM call required**—and writes a compact brief to `.ctxtop/handoffs/`:
+
+<details>
+<summary><strong>View sample generated handoff brief (~295 tokens)</strong></summary>
 
 ```markdown
 # Session Handoff Brief — `a1b2c3d4-1111-42` (claude)
-
 > Generated by `ctxtop` to reset a high-context session (90.0% full / 180,000 of 200,000 tok, est. $0.32).
 
 ## Original Objective
 Migrate the checkout service from the legacy payments client to the new idempotent PaymentsClient and update the tests.
-
-## Session Metadata
-- **Working Directory:** `/repo/checkout`
-- **Previous Model:** `claude-sonnet-4-6` | **Turns:** 2
-- **Source Transcript:** `~/.claude/projects/-repo-checkout/a1b2c3d4-1111-4222-8333-944455556666.jsonl`
 
 ## Files Touched
 - `src/checkout/payments.py`
@@ -154,19 +110,71 @@ Migrate the checkout service from the legacy payments client to the new idempote
 
 ## Most Used Tools
 - `Edit` (2 calls)
-- `Read` (1 calls)
-- `Bash` (1 calls)
+- `Read` (1 call)
+- `Bash` (1 call)
 
 ## Recent Unresolved Errors
-- `Traceback (most recent call last):   File "src/checkout/service.py", line 88, in charge     raise PaymentError('idempotency key missing')`
-
-## Continuation Instructions
-1. Inspect the touched files above and run `git status` / `git diff` to verify current state.
-2. Focus strictly on completing the original objective without re-reading unrelated directories.
-3. Resolve any listed errors before opening new changes.
+- `PaymentError('idempotency key missing') at src/checkout/service.py:88`
 ```
 
-The brief is built only from the local transcript: the initial prompt, session metadata, touched file paths, tool counts, short error excerpts, and static continuation instructions. No LLM call is involved.
+</details>
+
+---
+
+## Live TUI Controls
+
+| Key | Action |
+| :--- | :--- |
+| `j` / `k` or Arrows | Select session and update the bottom Context X-Ray panel |
+| `s` | Cycle sort order (`context` → `cost` → `burn` → `recent`) |
+| `h` | Export a compact Markdown handoff brief to `.ctxtop/handoffs/` |
+| `m` | Toggle the full-screen MCP Startup Schema Bloat Audit overlay |
+| `r` | Force an immediate telemetry refresh |
+| `q` | Quit cleanly |
+
+---
+
+## Security & Privacy Guarantees
+
+* **100% offline & read-only by default:** Zero outbound network calls (enforced by CI zero-network gate over `src/ctxtop/`), zero telemetry, zero API keys, and transcripts are opened strictly read-only.
+* **No hidden subprocesses:** Configured MCP servers are never spawned unless you explicitly pass `--probe` or `--probe-mcp`.
+* **Incremental byte-offset tailing:** 1.5s refreshes read only newly appended JSONL bytes and safely defer partially written trailing lines to the next poll.
+
+See [SECURITY.md](SECURITY.md) for full details.
+
+---
+
+<details>
+<summary><strong>Supported Agent Surfaces &amp; Configuration (.ctxtop.toml)</strong></summary>
+
+* **Claude Code:** `~/.claude/projects/*/*.jsonl`
+* **OpenAI Codex CLI:** `~/.codex/sessions/**/rollout-*.jsonl`
+* **Gemini CLI:** `~/.gemini/tmp/**/session-*.json`
+* **MCP Configs Scanned:** `<root>/.mcp.json`, `<root>/.claude/settings.json`, `~/.claude.json`, `~/.claude/settings.json`, `~/.cursor/mcp.json`, `~/.gemini/settings.json`, `~/.codex/config.toml`
+
+```toml
+[ui]
+refresh_seconds = 1.5
+max_sessions = 25
+active_window_minutes = 15
+default_sort = "context"
+
+[alerts]
+context_warn_pct = 70.0
+context_critical_pct = 85.0
+mcp_bloat_warn_tokens = 12000
+burn_usd_per_hour_warn = 15.0
+
+[paths]
+handoff_dir = ".ctxtop/handoffs"
+```
+
+Run `ctxtop pricing` to view all 13 built-in offline reference rates and context windows, and `python -m unittest discover -s tests -v` to run the full test suite.
+
+</details>
+
+<details>
+<summary><strong>CLI Reference, Alerts, Pricing Catalog, How It Works & Project Layout</strong> (click to expand)</summary>
 
 ## CLI reference
 
@@ -298,22 +306,6 @@ python -m unittest discover -s tests -v
 
 The suite covers pricing, burn, and context-fill math; `.ctxtop.toml` loading; incremental Claude, Codex, and Gemini parsing across appended writes; JSON and TOML MCP config scanning; a live stdio `tools/list` JSON-RPC probe; end-to-end collection with the plain-text dashboard; Markdown handoff export; and CLI JSON output. CI runs it on Ubuntu and Windows across Python 3.10, 3.12, and 3.13, plus a zero-network import gate over `src/ctxtop/`.
 
-## Security boundaries
-
-- 100% offline and read-only by default: no network calls, no telemetry, no API keys.
-- No subprocesses by default: configured MCP server commands are launched only with an explicit `--probe` or `--probe-mcp`.
-- Exported handoff briefs contain metadata, file paths, prompts, and short error excerpts from your transcripts; `.ctxtop/` is git-ignored.
-- MCP token estimates without `--probe` are heuristics, not exact schema measurements.
-
-See [SECURITY.md](SECURITY.md) for the full guarantee list and limitations.
-
-## Roadmap
-
-1. **v0.2.0: Sparkline burn-rate graphs and minutes-to-compaction ETA.** Track rolling per-minute token deltas in a ring buffer to render Unicode braille sparklines and predict the time remaining before auto-compaction.
-2. **v0.3.0: Cursor and Windsurf SQLite state readers.** Read-only stdlib `sqlite3` URI readers (`?mode=ro&immutable=1`) for Cursor and Windsurf workspace session history.
-3. **v0.4.0: Custom pricing and budget alert rules.** Per-model enterprise rates in `.ctxtop.toml` and local desktop notifications when daily spend crosses a threshold.
-4. **v0.5.0: Native Rust/Ratatui single-binary port.** The same log parser and MCP schema auditor architecture as a sub-5 MB static binary with native Windows ConPTY support.
-
 ## Project layout
 
 ```text
@@ -354,10 +346,15 @@ agent-ctxtop/
     `-- test_ctxtop.py
 ```
 
-## Contributing
+</details>
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, local-first ground rules and pull-request checklist. Release history lives in [CHANGELOG.md](CHANGELOG.md), and questions or ideas are welcome in [Discussions](https://github.com/joe-shenouda/agent-ctxtop/discussions).
+## Roadmap & Contributing
 
-## License
+- [x] Incremental Claude Code, Codex CLI, and Gemini CLI session parsers
+- [x] MCP startup schema bloat auditor (heuristic + opt-in live `tools/list` probe)
+- [x] Interactive `curses` TUI with plain-text/JSON fallback and one-key Markdown handoff
+- [ ] Sparkline burn-rate graphs and minutes-to-compaction ETA (`good first issue`)
+- [ ] Cursor & Windsurf read-only SQLite session readers (`enhancement`)
+- [ ] Custom enterprise pricing overrides in `.ctxtop.toml`
 
-MIT. See [LICENSE](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md). Licensed under **MIT**.
