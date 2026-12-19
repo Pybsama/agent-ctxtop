@@ -1,14 +1,15 @@
 """Complete unit and integration test suite for agent-ctxtop."""
 import io, json, sys, tempfile, unittest
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from ctxtop import tui
 from ctxtop.cli import main
 from ctxtop.collector import SnapshotCollector
 from ctxtop.config import CtxtopConfig, PathsConfig, load_config
 from ctxtop.handoff import export_handoff_brief, render_handoff_markdown
 from ctxtop.mcp_audit import audit_mcp_configs, probe_mcp_tools_list
-from ctxtop.models import SessionRecord, TokenUsage
+from ctxtop.models import DashboardSnapshot, SessionRecord, TokenUsage
 from ctxtop.parsers import SessionParserCache
 from ctxtop.pricing import compute_burn_rates, compute_context_fill_pct, estimate_cost_usd
 from ctxtop.tui import render_plain_dashboard
@@ -100,3 +101,83 @@ class TestCtxtop(unittest.TestCase):
         self.assertIn("- `Edit` (2 calls)", md)
         self.assertNotIn("(1 calls)", md)
 
+    def test_sparkline_samples_config(self) -> None:
+        self.assertEqual(load_config(self.root).ui.sparkline_samples, 8)
+        for value, expected in ((0, 1), (12, 12), (999, 60)):
+            (self.root / ".ctxtop.toml").write_text(f"[ui]\nsparkline_samples = {value}\n", encoding="utf-8")
+            self.assertEqual(load_config(self.root).ui.sparkline_samples, expected)
+
+    def test_render_sparkline(self) -> None:
+        self.assertEqual(tui.render_sparkline(()), "")
+        self.assertEqual(tui.render_sparkline((0, 0)), "▁▁")
+        self.assertEqual(tui.render_sparkline(range(8)), "▁▂▃▄▅▆▇█")
+        self.assertEqual(tui.render_sparkline((500, 0, 500)), "█▁█")
+
+    def _session(self, total: int, path: str = "a", active: bool = True) -> SessionRecord:
+        return SessionRecord(
+            session_id="same-prefix", agent="codex", model="demo", cwd="", log_path=path,
+            started_at="", updated_at="", is_active=active, turn_count=1,
+            usage=TokenUsage(input_tokens=total), latest_turn_context=0, context_window=200000,
+            context_fill_pct=0.0, estimated_cost_usd=0.0, burn_tokens_per_min=0.0, burn_usd_per_hour=0.0,
+        )
+
+    def _snapshot(self, seconds: int, *sessions: SessionRecord) -> DashboardSnapshot:
+        stamp = (self.now + timedelta(seconds=seconds)).isoformat()
+        return DashboardSnapshot(stamp, (), sessions, (), 0.0, 0.0, 0.0, 0, sum(s.is_active for s in sessions))
+
+    def test_burn_history_samples_minutes_not_refreshes(self) -> None:
+        history = tui.BurnHistory(3)
+        for second, total in ((0, 100), (10, 105), (59, 110), (60, 112), (89, 117), (120, 117)):
+            history.update(self._snapshot(second, self._session(total)))
+        self.assertEqual(history.samples("a"), (10, 7, 0))
+        history.update(self._snapshot(180, self._session(119)))
+        self.assertEqual(history.samples("a"), (7, 0, 2))
+        history.update(self._snapshot(181, self._session(1)))
+        self.assertEqual(history.samples("a"), (0,))
+
+    def test_burn_history_tracks_active_logs_across_sorting(self) -> None:
+        history = tui.BurnHistory(3)
+        history.update(self._snapshot(0, self._session(1), self._session(50, "b")))
+        history.update(self._snapshot(15, self._session(51, "b"), self._session(6)))
+        self.assertEqual(history.samples("a"), (5,))
+        self.assertEqual(history.samples("b"), (1,))
+        history.update(self._snapshot(60, self._session(7, active=False)))
+        self.assertEqual(history.samples("a"), ())
+        self.assertEqual(history.samples("b"), ())
+
+    def test_burn_history_restarts_after_missed_minutes(self) -> None:
+        history = tui.BurnHistory(8)
+        history.update(self._snapshot(0, self._session(100)))
+        history.update(self._snapshot(15, self._session(125)))
+        history.update(self._snapshot(180, self._session(5000)))
+        self.assertEqual(history.samples("a"), (0,))
+        history.update(self._snapshot(185, self._session(5100)))
+        self.assertEqual(history.samples("a"), (100,))
+
+    def test_tui_sparkline_leaves_plain_output_unchanged(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        snap = self._snapshot(0, self._session(50))
+        screen, curses, collector = MagicMock(), MagicMock(), MagicMock()
+        curses.wrapper.side_effect = lambda loop: loop(screen)
+        collector.collect.return_value = snap
+        screen.encoding = "utf-8"
+        screen.getmaxyx.return_value = (24, 128)
+        screen.getch.return_value = ord("q")
+        with patch.dict(sys.modules, {"curses": curses}):
+            self.assertEqual(tui.run_interactive_tui(collector, CtxtopConfig(self.root)), 0)
+        rows = {call.args[0]: call.args[2] for call in screen.addstr.call_args_list}
+        self.assertIn("TREND", rows[2])
+        self.assertIn("▁", rows[3])
+        self.assertNotIn("TREND", render_plain_dashboard(snap))
+        self.assertNotIn("▁", render_plain_dashboard(snap))
+        for width, encoding in ((88, "utf-8"), (128, "ascii")):
+            screen.encoding = encoding
+            screen.getmaxyx.return_value = (24, width)
+            screen.addstr.reset_mock()
+            with patch.dict(sys.modules, {"curses": curses}):
+                self.assertEqual(tui.run_interactive_tui(collector, CtxtopConfig(self.root)), 0)
+            rows = {call.args[0]: call.args[2] for call in screen.addstr.call_args_list}
+            self.assertNotIn("TREND", rows[2])
+            self.assertIn("same-prefix", rows[3])
+            self.assertNotIn("▁", rows[3])

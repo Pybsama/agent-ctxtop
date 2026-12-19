@@ -16,6 +16,7 @@ class UiConfig:
     max_sessions: int = 25
     active_window_minutes: int = 15
     default_sort: str = "context"
+    sparkline_samples: int = 8
 
 @dataclass(frozen=True)
 class AlertConfig:
@@ -118,6 +119,7 @@ def load_config(workspace_root: Path | None = None) -> CtxtopConfig:
             max_sessions=max(1, int(ui.get("max_sessions", 25))),
             active_window_minutes=max(1, int(ui.get("active_window_minutes", 15))),
             default_sort=str(ui.get("default_sort", "context")).lower(),
+            sparkline_samples=min(60, max(1, int(ui.get("sparkline_samples", 8)))),
         ),
         alerts=AlertConfig(
             context_warn_pct=float(al.get("context_warn_pct", 70.0)),

@@ -1,6 +1,9 @@
 """Zero-dependency curses live TUI and non-TTY plain-text dashboard renderer."""
 from __future__ import annotations
 import time
+from collections import deque
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 from ctxtop import __version__
 from ctxtop.collector import SnapshotCollector
@@ -9,6 +12,51 @@ from ctxtop.handoff import export_handoff_brief
 from ctxtop.models import DashboardSnapshot
 
 SORT_MODES = ("context", "cost", "burn", "recent")
+SPARK_BLOCKS = "▁▂▃▄▅▆▇█"
+
+
+class BurnHistory:
+    """In-memory token deltas for the active logs in the latest TUI snapshot."""
+
+    def __init__(self, capacity: int) -> None:
+        self._capacity = capacity
+        self._minute: int | None = None
+        self._logs: dict[str, tuple[int, deque[int]]] = {}
+
+    def update(self, snap: DashboardSnapshot) -> None:
+        minute = int(datetime.fromisoformat(snap.generated_at).timestamp() // 60)
+        # After a gap we cannot attribute the unseen tokens to individual minutes.
+        if self._minute is not None and minute - self._minute not in (0, 1):
+            self._logs.clear()
+        active = {}
+        for session in snap.sessions:
+            if not session.is_active:
+                continue
+            # Display IDs can be truncated and the row order can change on refresh.
+            previous = self._logs.get(session.log_path)
+            total = session.usage.total_tokens
+            if previous is None or total < previous[0]:
+                samples = deque([0], maxlen=self._capacity)
+            else:
+                last_total, samples = previous
+                if minute != self._minute:
+                    samples.append(0)
+                samples[-1] += total - last_total
+            active[session.log_path] = (total, samples)
+        self._logs = active
+        self._minute = minute
+
+    def samples(self, log_path: str) -> tuple[int, ...]:
+        entry = self._logs.get(log_path)
+        return tuple(entry[1]) if entry else ()
+
+
+def render_sparkline(samples: Sequence[int]) -> str:
+    """Scale minute deltas to the visible peak, reserving the lowest block for zero."""
+    peak = max(samples, default=0) or 1
+    top = len(SPARK_BLOCKS) - 1
+    return "".join(SPARK_BLOCKS[(value * top + peak - 1) // peak] for value in samples)
+
 
 def render_progress_bar(pct: float, width: int = 12) -> str:
     c = max(0.0, min(100.0, pct))
@@ -61,10 +109,19 @@ def run_interactive_tui(collector: SnapshotCollector, config: CtxtopConfig) -> i
         sidx = SORT_MODES.index(config.ui.default_sort) if config.ui.default_sort in SORT_MODES else 0
         sel, mcp_view, last_t = 0, False, 0.0
         banner = "[j/k] Select  [s] Sort  [h] Handoff  [m] MCP Audit  [r] Refresh  [q] Quit"
+        try:
+            SPARK_BLOCKS.encode(stdscr.encoding)
+            show_trend = True
+        except UnicodeEncodeError:
+            show_trend = False
+        history = BurnHistory(config.ui.sparkline_samples)
         snap = collector.collect(sort_by=SORT_MODES[sidx])
+        history.update(snap)
         while True:
             if time.monotonic() - last_t >= config.ui.refresh_seconds:
-                snap = collector.collect(sort_by=SORT_MODES[sidx]); last_t = time.monotonic()
+                snap = collector.collect(sort_by=SORT_MODES[sidx])
+                history.update(snap)
+                last_t = time.monotonic()
             sel = max(0, min(sel, len(snap.sessions) - 1)) if snap.sessions else 0
             stdscr.erase(); my, mx = stdscr.getmaxyx()
             hdr = (
@@ -79,10 +136,22 @@ def run_interactive_tui(collector: SnapshotCollector, config: CtxtopConfig) -> i
                     attr = curses.color_pair(4) if m.warning else curses.color_pair(2)
                     _put(stdscr, r, 2, f"{m.name:20s} {m.tool_count:3d} tools ~{m.estimated_tokens:6,} tok [{m.probe_method:9s}] {m.source_file}", attr)
             else:
-                _put(stdscr, 2, 0, f" {'ST':3s} {'AGENT':7s} {'SESSION':16s} {'MODEL':18s} {'CONTEXT FILL':21s} {'BURN/M':9s} {'COST':8s} ALERTS", curses.A_BOLD | curses.A_UNDERLINE)
+                left = f" {'ST':3s} {'AGENT':7s} {'SESSION':16s} {'MODEL':18s} {'CONTEXT FILL':21s}"
+                right = f" {'BURN/M':9s} {'COST':8s} ALERTS"
+                width = min(max(5, config.ui.sparkline_samples), mx - len(left) - len(right) - 2)
+                heading = f" {'TREND':>{width}}" if show_trend and width >= 5 else ""
+                _put(stdscr, 2, 0, left + heading + right, curses.A_BOLD | curses.A_UNDERLINE)
                 for idx, s in enumerate(snap.sessions[: max(1, my - 10)]):
                     c = 4 if s.context_fill_pct >= config.alerts.context_critical_pct else (3 if s.context_fill_pct >= config.alerts.context_warn_pct else 2)
-                    line = f" {'ACT' if s.is_active else 'idl':3s} {s.agent:7s} {s.session_id[:16]:16s} {s.model[:18]:18s} {render_progress_bar(s.context_fill_pct, 10):21s} {s.burn_tokens_per_min:8,.0f} ${s.estimated_cost_usd:6.2f} {','.join(s.alerts) or '-'}"
+                    trend = ""
+                    if heading:
+                        values = history.samples(s.log_path)[-width:]
+                        trend = f" {render_sparkline(values):>{width}}"
+                    line = (
+                        f" {'ACT' if s.is_active else 'idl':3s} {s.agent:7s} {s.session_id[:16]:16s} {s.model[:18]:18s} "
+                        f"{render_progress_bar(s.context_fill_pct, 10):21s}{trend} {s.burn_tokens_per_min:8,.0f} "
+                        f"${s.estimated_cost_usd:6.2f} {','.join(s.alerts) or '-'}"
+                    )
                     _put(stdscr, 3 + idx, 0, line, curses.color_pair(c) | (curses.A_REVERSE if idx == sel else 0))
                 if snap.sessions and my > 10:
                     cur = snap.sessions[sel]; dy = my - 6

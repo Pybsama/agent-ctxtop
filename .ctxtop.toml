@@ -3,6 +3,7 @@ refresh_seconds = 1.5
 max_sessions = 25
 active_window_minutes = 15
 default_sort = "context"
+sparkline_samples = 8
 
 [alerts]
 context_warn_pct = 70.0

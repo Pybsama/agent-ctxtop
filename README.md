@@ -123,6 +123,16 @@ Migrate the checkout service from the legacy payments client to the new idempote
 
 ## Live TUI Controls
 
+The **TREND** column shows tokens added per minute for each active session.
+Read it from left to right, with the current minute still filling on the right.
+A low block (`▁`) means no new tokens. The highest block (`█`) marks that row's
+visible peak. Use **BURN/M** to compare rates between sessions.
+
+History starts when the TUI sees a session and stays in memory. The TUI drops
+it when the session goes idle, disappears, resets its token counter or misses
+a full minute of polling. Narrow terminals and terminals without block
+characters omit the column. Plain text (`--once`) and JSON stay unchanged.
+
 | Key | Action |
 | :--- | :--- |
 | `j` / `k` or Arrows | Select session and update the bottom Context X-Ray panel |
@@ -158,6 +168,7 @@ refresh_seconds = 1.5
 max_sessions = 25
 active_window_minutes = 15
 default_sort = "context"
+sparkline_samples = 8
 
 [alerts]
 context_warn_pct = 70.0
@@ -220,6 +231,7 @@ refresh_seconds = 1.5          # TUI refresh interval (minimum 0.25)
 max_sessions = 25              # newest transcript files parsed per poll
 active_window_minutes = 15     # a session is active if updated within this window
 default_sort = "context"       # context | cost | burn | recent
+sparkline_samples = 8          # minutes of TUI history per active session (1–60)
 
 [alerts]
 context_warn_pct = 70.0        # CTX_WARN when context fill reaches this percentage
@@ -353,7 +365,8 @@ agent-ctxtop/
 - [x] Incremental Claude Code, Codex CLI, and Gemini CLI session parsers
 - [x] MCP startup schema bloat auditor (heuristic + opt-in live `tools/list` probe)
 - [x] Interactive `curses` TUI with plain-text/JSON fallback and one-key Markdown handoff
-- [ ] Sparkline burn-rate graphs and minutes-to-compaction ETA (`good first issue`)
+- [x] Per-session token burn sparklines in the live TUI
+- [ ] Minutes-to-compaction ETA (`good first issue`)
 - [ ] Cursor & Windsurf read-only SQLite session readers (`enhancement`)
 - [ ] Custom enterprise pricing overrides in `.ctxtop.toml`
 
